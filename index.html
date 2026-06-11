@@ -7,6 +7,7 @@
 <title>Stack Rush — One button. One grid. Infinite regret.</title>
 <meta property="og:title" content="Stack Rush">
 <meta property="og:description" content="One button. One grid. Infinite regret. How high can you go?">
+<meta property="og:url" content="https://stack-rush.netlify.app">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; overflow: hidden; background: #0f1226; touch-action: manipulation; }
@@ -356,9 +357,10 @@ function backToMenu() {
 
 // ---------- Share ----------
 async function share() {
+  const url = "https://stack-rush.netlify.app";
   const text = mode === "daily"
-    ? `Stack Rush Daily ${new Date().toLocaleDateString()} — I stacked ${score} 🧱 Beat that!`
-    : `I stacked ${score} in Stack Rush 🧱 Beat my score!`;
+    ? `Stack Rush Daily ${new Date().toLocaleDateString()} — I stacked ${score} 🧱 Beat that! ${url}`
+    : `I stacked ${score} in Stack Rush 🧱 Beat my score! ${url}`;
   const card = renderShareCard();
   try {
     const blob = await new Promise((res) => card.toBlob(res, "image/png"));
@@ -419,7 +421,11 @@ function renderShareCard() {
   g.fillStyle = "rgba(255,255,255,0.55)";
   g.font = "700 22px -apple-system, sans-serif";
   g.fillText("BLOCKS STACKED", cw / 2, 360);
-  g.fillText("Beat my score!", cw / 2, ch - 60);
+  g.fillStyle = "#fff";
+  g.fillText("Beat my score!", cw / 2, ch - 88);
+  g.fillStyle = "#4ecdc4";
+  g.font = "800 24px -apple-system, sans-serif";
+  g.fillText("stack-rush.netlify.app", cw / 2, ch - 48);
   return c;
 }
 
