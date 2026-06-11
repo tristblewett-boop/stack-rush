@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0f1226">
+<title>Stack Rush — One button. One grid. Infinite regret.</title>
+<meta property="og:title" content="Stack Rush">
+<meta property="og:description" content="One button. One grid. Infinite regret. How high can you go?">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; background: #0f1226; touch-action: manipulation; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; user-select: none; -webkit-user-select: none; }
+  #game { display: block; width: 100vw; height: 100vh; }
+
+  .overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px;
+    color: #fff; text-align: center; pointer-events: none; z-index: 10;
+  }
+  .overlay > * { pointer-events: auto; }
+  .hidden { display: none !important; }
+
+  h1 {
+    font-size: clamp(40px, 11vw, 72px); font-weight: 900; letter-spacing: 2px;
+    background: linear-gradient(135deg, #ff5e7e, #ffb648, #4ecdc4);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .tagline { font-size: 14px; opacity: 0.65; margin-top: -8px; letter-spacing: 1px; }
+
+  .btn {
+    border: none; cursor: pointer; font-weight: 800; letter-spacing: 1px;
+    padding: 16px 44px; border-radius: 999px; font-size: 18px; color: #0f1226;
+    background: #fff; box-shadow: 0 6px 24px rgba(255,255,255,0.25);
+    transition: transform 0.1s;
+  }
+  .btn:active { transform: scale(0.95); }
+  .btn.daily { background: linear-gradient(135deg, #ffb648, #ff5e7e); color: #fff; }
+  .btn.ghost { background: transparent; color: #fff; border: 2px solid rgba(255,255,255,0.35); box-shadow: none; font-size: 14px; padding: 10px 28px; }
+  .btn:disabled { opacity: 0.55; cursor: default; }
+
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0; padding: 18px;
+    display: flex; justify-content: center; pointer-events: none; z-index: 5;
+  }
+  #score {
+    font-size: 64px; font-weight: 900; color: #fff;
+    text-shadow: 0 4px 18px rgba(0,0,0,0.45); line-height: 1;
+  }
+  #modeTag {
+    position: fixed; top: 16px; left: 16px; z-index: 5; pointer-events: none;
+    font-size: 11px; font-weight: 800; letter-spacing: 2px; color: #ffb648;
+  }
+  #best {
+    position: fixed; top: 16px; right: 16px; z-index: 5; pointer-events: none;
+    font-size: 13px; font-weight: 700; color: rgba(255,255,255,0.55);
+  }
+
+  .bigScore { font-size: 96px; font-weight: 900; line-height: 1; }
+  .label { font-size: 13px; letter-spacing: 3px; opacity: 0.6; font-weight: 700; }
+  .newBest { color: #ffb648; font-weight: 800; letter-spacing: 1px; animation: pulse 0.9s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform: scale(1.08); opacity: 0.85; } }
+
+  #perfectFlash {
+    position: fixed; top: 32%; left: 0; right: 0; z-index: 6; pointer-events: none;
+    text-align: center; font-size: 38px; font-weight: 900; letter-spacing: 4px;
+    color: #fff; opacity: 0; text-shadow: 0 0 30px #4ecdc4;
+  }
+  #perfectFlash.show { animation: perfectPop 0.6s ease-out; }
+  @keyframes perfectPop {
+    0% { opacity: 0; transform: scale(0.5); }
+    25% { opacity: 1; transform: scale(1.15); }
+    100% { opacity: 0; transform: scale(1); }
+  }
+
+  #toast {
+    position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%);
+    background: rgba(255,255,255,0.92); color: #0f1226; font-weight: 700; font-size: 14px;
+    padding: 10px 22px; border-radius: 999px; z-index: 20; opacity: 0; transition: opacity 0.3s;
+    pointer-events: none;
+  }
+  #toast.show { opacity: 1; }
+
+  .hint { font-size: 13px; opacity: 0.5; }
+  .dailyInfo { font-size: 14px; opacity: 0.75; max-width: 280px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden"><div id="score">0</div></div>
+<div id="modeTag" class="hidden">DAILY</div>
+<div id="best" class="hidden"></div>
+<div id="perfectFlash">PERFECT</div>
+<div id="toast"></div>
+
+<div id="menu" class="overlay">
+  <h1>STACK RUSH</h1>
+  <div class="tagline">One button. One grid. Infinite regret.</div>
+  <div style="height:18px"></div>
+  <button class="btn" id="playBtn">PLAY</button>
+  <button class="btn daily" id="dailyBtn">DAILY CHALLENGE</button>
+  <div class="dailyInfo" id="dailyInfo"></div>
+  <div class="hint">Tap or press SPACE to drop the block</div>
+</div>
+
+<div id="gameover" class="overlay hidden">
+  <div class="label" id="goLabel">GAME OVER</div>
+  <div class="bigScore" id="finalScore">0</div>
+  <div id="newBestTag" class="newBest hidden">★ NEW BEST ★</div>
+  <div class="label" id="goBest"></div>
+  <div style="height:10px"></div>
+  <button class="btn" id="retryBtn">PLAY AGAIN</button>
+  <button class="btn daily" id="shareBtn">SHARE SCORE</button>
+  <button class="btn ghost" id="menuBtn">MENU</button>
+</div>
+
+<script>
+(() => {
+"use strict";
+
+// ---------- Canvas setup ----------
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+let W = 0, H = 0, DPR = 1;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener("resize", resize);
+resize();
+
+// ---------- Audio (synthesized — no asset files) ----------
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  }
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+}
+function tone(freq, dur, type, vol, slideTo) {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  gain.gain.setValueAtTime(vol, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t);
+  osc.stop(t + dur);
+}
+const sfx = {
+  drop:    () => tone(220, 0.06, "square", 0.12),
+  land:    () => tone(150, 0.15, "sine", 0.3, 90),
+  perfect: (combo) => {
+    const base = 880 * Math.pow(1.06, Math.min(combo, 12));
+    tone(base, 0.12, "sine", 0.25, base * 1.5);
+    tone(base * 1.5, 0.2, "sine", 0.15, base * 2);
+  },
+  gameover: () => tone(320, 0.5, "sawtooth", 0.2, 70),
+};
+
+// ---------- Seeded RNG for Daily Challenge ----------
+function mulberry32(seed) {
+  return function() {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function todayKey() {
+  const d = new Date();
+  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+}
+
+// ---------- Game constants ----------
+const BLOCK_H = 26;
+const BASE_W_FRAC = 0.6;        // starting block width as fraction of screen
+const PERFECT_TOL = 7;          // px tolerance for a "perfect" drop
+const PERFECT_REGROW = 5;       // every N consecutive perfects, block regrows
+const REGROW_PX = 10;
+
+// ---------- State ----------
+const S = { MENU: 0, PLAYING: 1, DEAD: 2 };
+let state = S.MENU;
+let mode = "endless";           // "endless" | "daily"
+let rng = Math.random;
+let stack = [];                 // {x, w, hue}
+let mover = null;               // {x, w, hue, dir, speed}
+let debris = [];                // falling trimmed pieces {x, y, w, vy, vr, rot, hue}
+let score = 0, combo = 0, hueBase = 0;
+let cameraY = 0, cameraTarget = 0;
+let shakeT = 0;
+let deadAt = 0;
+let lastTime = 0;
+
+let best = +(localStorage.getItem("sr_best") || 0);
+function dailyState() {
+  try { return JSON.parse(localStorage.getItem("sr_daily") || "null"); } catch (e) { return null; }
+}
+
+// ---------- DOM ----------
+const $ = (id) => document.getElementById(id);
+const menuEl = $("menu"), gameoverEl = $("gameover"), hudEl = $("hud");
+const scoreEl = $("score"), bestEl = $("best"), modeTagEl = $("modeTag");
+const perfectEl = $("perfectFlash"), toastEl = $("toast");
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toastEl.classList.remove("show"), 2200);
+}
+
+function refreshMenu() {
+  const ds = dailyState();
+  const played = ds && ds.date === todayKey();
+  $("dailyBtn").textContent = played ? "DAILY ✓ " + ds.score : "DAILY CHALLENGE";
+  $("dailyInfo").textContent = played
+    ? "Same blocks for everyone. New challenge at midnight — come back tomorrow!"
+    : "One attempt. Same block sequence for everyone today.";
+  bestEl.textContent = "BEST " + best;
+}
+
+// ---------- Game setup ----------
+function startGame(m) {
+  mode = m;
+  if (mode === "daily") {
+    rng = mulberry32(todayKey());
+  } else {
+    rng = Math.random;
+  }
+  hueBase = Math.floor(rng() * 360);
+  score = 0; combo = 0;
+  cameraY = 0; cameraTarget = 0;
+  debris = [];
+  const w = Math.round(W * BASE_W_FRAC);
+  stack = [{ x: (W - w) / 2, w, hue: hueBase }];
+  spawnMover();
+  state = S.PLAYING;
+
+  menuEl.classList.add("hidden");
+  gameoverEl.classList.add("hidden");
+  hudEl.classList.remove("hidden");
+  bestEl.classList.remove("hidden");
+  modeTagEl.classList.toggle("hidden", mode !== "daily");
+  scoreEl.textContent = "0";
+  bestEl.textContent = "BEST " + best;
+}
+
+function spawnMover() {
+  const top = stack[stack.length - 1];
+  const fromLeft = rng() < 0.5;
+  // Speed scales with screen width so the sweep takes the same time on any device
+  const speed = Math.min(W * (0.45 + score * 0.02) + rng() * W * 0.05, W * 1.5);
+  const pad = top.w * 0.6;
+  mover = {
+    w: top.w,
+    x: fromLeft ? -pad : W - top.w + pad,
+    dir: fromLeft ? 1 : -1,
+    speed,
+    hue: (hueBase + stack.length * 9) % 360,
+  };
+}
+
+// ---------- Drop logic ----------
+function drop() {
+  if (state !== S.PLAYING || !mover) return;
+  sfx.drop();
+  const top = stack[stack.length - 1];
+  const left = Math.max(mover.x, top.x);
+  const right = Math.min(mover.x + mover.w, top.x + top.w);
+  const overlap = right - left;
+
+  if (overlap <= 0) {
+    // Total miss — the whole block tumbles
+    debris.push(makeDebris(mover.x, stackTopScreenY() - BLOCK_H, mover.w, mover.hue));
+    gameOver();
+    return;
+  }
+
+  const offset = Math.abs(mover.x - top.x);
+  if (offset <= PERFECT_TOL) {
+    // PERFECT — snap, keep full size
+    combo++;
+    let w = top.w;
+    if (combo % PERFECT_REGROW === 0) w = Math.min(w + REGROW_PX, Math.round(W * BASE_W_FRAC));
+    const x = top.x - (w - top.w) / 2;
+    stack.push({ x, w, hue: mover.hue });
+    sfx.perfect(combo);
+    perfectEl.classList.remove("show");
+    void perfectEl.offsetWidth; // restart animation
+    perfectEl.textContent = combo > 1 ? "PERFECT ×" + combo : "PERFECT";
+    perfectEl.classList.add("show");
+  } else {
+    // Trim to the overlap; cut-off piece falls away
+    combo = 0;
+    const cutW = mover.w - overlap;
+    const cutX = mover.x < top.x ? mover.x : right;
+    debris.push(makeDebris(cutX, stackTopScreenY() - BLOCK_H, cutW, mover.hue));
+    stack.push({ x: left, w: overlap, hue: mover.hue });
+    sfx.land();
+    shakeT = 0.12;
+  }
+
+  score++;
+  scoreEl.textContent = score;
+  cameraTarget = Math.max(0, stack.length * BLOCK_H - H * 0.45);
+  spawnMover();
+}
+
+function makeDebris(x, y, w, hue) {
+  return { x, y, w, vy: -60, vx: (rng() - 0.5) * 120, vr: (rng() - 0.5) * 6, rot: 0, hue };
+}
+
+function gameOver() {
+  state = S.DEAD;
+  deadAt = performance.now();
+  sfx.gameover();
+  shakeT = 0.3;
+
+  const isBest = score > best;
+  if (isBest) { best = score; localStorage.setItem("sr_best", best); }
+
+  if (mode === "daily") {
+    localStorage.setItem("sr_daily", JSON.stringify({ date: todayKey(), score }));
+  }
+
+  $("goLabel").textContent = mode === "daily" ? "DAILY CHALLENGE" : "GAME OVER";
+  $("finalScore").textContent = score;
+  $("newBestTag").classList.toggle("hidden", !isBest);
+  $("goBest").textContent = "BEST " + best;
+  $("retryBtn").classList.toggle("hidden", mode === "daily");
+  hudEl.classList.add("hidden");
+  setTimeout(() => gameoverEl.classList.remove("hidden"), 450);
+}
+
+function backToMenu() {
+  state = S.MENU;
+  gameoverEl.classList.add("hidden");
+  hudEl.classList.add("hidden");
+  bestEl.classList.add("hidden");
+  modeTagEl.classList.add("hidden");
+  menuEl.classList.remove("hidden");
+  refreshMenu();
+}
+
+// ---------- Share ----------
+async function share() {
+  const text = mode === "daily"
+    ? `Stack Rush Daily ${new Date().toLocaleDateString()} — I stacked ${score} 🧱 Beat that!`
+    : `I stacked ${score} in Stack Rush 🧱 Beat my score!`;
+  const card = renderShareCard();
+  try {
+    const blob = await new Promise((res) => card.toBlob(res, "image/png"));
+    const file = new File([blob], "stack-rush.png", { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ text, files: [file] });
+      return;
+    }
+    if (navigator.share) { await navigator.share({ text }); return; }
+  } catch (e) {
+    if (e && e.name === "AbortError") return; // user cancelled the share sheet
+  }
+  // Fallback: copy text + download image
+  try { await navigator.clipboard.writeText(text); showToast("Score copied — paste it anywhere!"); }
+  catch (e) { showToast(text); }
+  const a = document.createElement("a");
+  a.href = card.toDataURL("image/png");
+  a.download = "stack-rush.png";
+  a.click();
+}
+
+function renderShareCard() {
+  const cw = 600, ch = 800;
+  const c = document.createElement("canvas");
+  c.width = cw; c.height = ch;
+  const g = c.getContext("2d");
+
+  const bg = g.createLinearGradient(0, 0, 0, ch);
+  bg.addColorStop(0, "#1a1e3f");
+  bg.addColorStop(1, "#0f1226");
+  g.fillStyle = bg;
+  g.fillRect(0, 0, cw, ch);
+
+  // Mini stack visual
+  const n = Math.min(stack.length, 22);
+  const bh = 18;
+  for (let i = 0; i < n; i++) {
+    const b = stack[stack.length - n + i];
+    const scale = 0.7;
+    const bx = cw / 2 + (b.x + b.w / 2 - W / 2) * scale - (b.w * scale) / 2;
+    const by = ch - 140 - (i + 1) * bh;
+    g.fillStyle = `hsl(${b.hue}, 70%, ${52 + (i % 2) * 6}%)`;
+    g.fillRect(bx, by, b.w * scale, bh - 2);
+  }
+
+  g.textAlign = "center";
+  g.fillStyle = "#fff";
+  g.font = "900 44px -apple-system, sans-serif";
+  g.fillText("STACK RUSH", cw / 2, 90);
+  if (mode === "daily") {
+    g.fillStyle = "#ffb648";
+    g.font = "800 22px -apple-system, sans-serif";
+    g.fillText("DAILY · " + new Date().toLocaleDateString(), cw / 2, 130);
+  }
+  g.fillStyle = "#fff";
+  g.font = "900 160px -apple-system, sans-serif";
+  g.fillText(score, cw / 2, 320);
+  g.fillStyle = "rgba(255,255,255,0.55)";
+  g.font = "700 22px -apple-system, sans-serif";
+  g.fillText("BLOCKS STACKED", cw / 2, 360);
+  g.fillText("Beat my score!", cw / 2, ch - 60);
+  return c;
+}
+
+// ---------- Rendering ----------
+function stackTopScreenY() {
+  return H - 60 - stack.length * BLOCK_H + cameraY;
+}
+
+function draw(dt) {
+  // Background gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  const topHue = (hueBase + stack.length * 9 + 180) % 360;
+  bg.addColorStop(0, `hsl(${topHue}, 35%, 14%)`);
+  bg.addColorStop(1, "#0f1226");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.save();
+  if (shakeT > 0) {
+    shakeT -= dt;
+    const m = shakeT * 40;
+    ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
+  }
+
+  // Stack
+  for (let i = 0; i < stack.length; i++) {
+    const b = stack[i];
+    const y = H - 60 - (i + 1) * BLOCK_H + cameraY;
+    if (y > H + BLOCK_H || y < -BLOCK_H) continue;
+    drawBlock(b.x, y, b.w, b.hue, i === stack.length - 1);
+  }
+
+  // Moving block
+  if (state === S.PLAYING && mover) {
+    const y = stackTopScreenY() - BLOCK_H;
+    drawBlock(mover.x, y, mover.w, mover.hue, true);
+  }
+
+  // Debris
+  for (const d of debris) {
+    ctx.save();
+    ctx.translate(d.x + d.w / 2, d.y + BLOCK_H / 2);
+    ctx.rotate(d.rot);
+    ctx.fillStyle = `hsl(${d.hue}, 70%, 45%)`;
+    ctx.fillRect(-d.w / 2, -BLOCK_H / 2, d.w, BLOCK_H - 2);
+    ctx.restore();
+  }
+
+  // Ground
+  ctx.fillStyle = "rgba(255,255,255,0.08)";
+  ctx.fillRect(0, H - 60 + cameraY, W, 60);
+
+  ctx.restore();
+}
+
+function drawBlock(x, y, w, hue, glow) {
+  ctx.fillStyle = `hsl(${hue}, 70%, 52%)`;
+  if (glow) {
+    ctx.shadowColor = `hsl(${hue}, 80%, 60%)`;
+    ctx.shadowBlur = 18;
+  }
+  ctx.fillRect(x, y, w, BLOCK_H - 2);
+  ctx.shadowBlur = 0;
+  // Top face highlight for a slight 3D feel
+  ctx.fillStyle = "rgba(255,255,255,0.25)";
+  ctx.fillRect(x, y, w, 4);
+}
+
+// ---------- Main loop ----------
+function frame(t) {
+  const dt = Math.min((t - lastTime) / 1000, 0.05);
+  lastTime = t;
+
+  if (state === S.PLAYING && mover) {
+    mover.x += mover.dir * mover.speed * dt;
+    const pad = mover.w * 0.6;
+    if (mover.dir > 0 && mover.x > W - mover.w + pad) { mover.x = W - mover.w + pad; mover.dir = -1; }
+    if (mover.dir < 0 && mover.x < -pad) { mover.x = -pad; mover.dir = 1; }
+  }
+
+  // Camera follows stack height
+  cameraY += (cameraTarget - cameraY) * Math.min(dt * 6, 1);
+
+  // Debris physics
+  for (const d of debris) {
+    d.vy += 1400 * dt;
+    d.y += d.vy * dt;
+    d.x += d.vx * dt;
+    d.rot += d.vr * dt;
+  }
+  debris = debris.filter((d) => d.y < H + 100);
+
+  draw(dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- Input ----------
+function onTap(e) {
+  ensureAudio();
+  if (state === S.PLAYING) {
+    drop();
+  } else if (state === S.DEAD) {
+    // Instant restart: any tap on the canvas after a short grace period
+    if (performance.now() - deadAt > 700 && mode !== "daily") startGame(mode);
+    else if (performance.now() - deadAt > 700) backToMenu();
+  }
+}
+canvas.addEventListener("pointerdown", onTap);
+window.addEventListener("keydown", (e) => {
+  if (e.code === "Space") {
+    e.preventDefault();
+    if (state === S.MENU) startGame("endless");
+    else onTap(e);
+  }
+});
+
+$("playBtn").addEventListener("click", () => { ensureAudio(); startGame("endless"); });
+$("dailyBtn").addEventListener("click", () => {
+  ensureAudio();
+  const ds = dailyState();
+  if (ds && ds.date === todayKey()) {
+    showToast("Daily done — you stacked " + ds.score + ". New blocks at midnight!");
+    return;
+  }
+  startGame("daily");
+});
+$("retryBtn").addEventListener("click", () => { ensureAudio(); startGame(mode); });
+$("menuBtn").addEventListener("click", backToMenu);
+$("shareBtn").addEventListener("click", share);
+
+refreshMenu();
+})();
+</script>
+</body>
+</html>
