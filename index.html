@@ -494,8 +494,20 @@ let playerName = localStorage.getItem("sr_name") || "";
 let pendingSubmit = null;
 let boardTab = "daily";
 
+// The API lives in a US region (~1.5s round trip from far-away players), so
+// nothing ever waits on it: boards render from cache instantly and refresh in
+// place, and rank submission is fire-and-forget.
+function lbCacheKey(tab) { return tab === "daily" ? "sr_lb_daily_" + todayKey() : "sr_lb_alltime"; }
+function lbCacheGet(tab) {
+  try { return JSON.parse(localStorage.getItem(lbCacheKey(tab)) || "null"); } catch (e) { return null; }
+}
+function lbCacheSet(tab, scores) {
+  try { localStorage.setItem(lbCacheKey(tab), JSON.stringify(scores)); } catch (e) {}
+}
+
+let lastSubmit = 0;
 async function submitScore(sc, m) {
-  $("rankLine").textContent = "SUBMITTING…";
+  const id = ++lastSubmit;
   try {
     const body = { name: playerName, score: sc, mode: m };
     if (m === "daily") body.day = todayKey();
@@ -505,42 +517,61 @@ async function submitScore(sc, m) {
       body: JSON.stringify(body),
     });
     const data = await r.json();
+    lbCacheSet(m, data.scores || []);
+    if (id !== lastSubmit) return; // a newer run already ended; don't show a stale rank
     $("rankLine").textContent = data.rank
       ? (m === "daily" ? "RANK #" + data.rank + " TODAY" : "ALL-TIME RANK #" + data.rank)
       : "";
-  } catch (e) {
-    $("rankLine").textContent = "";
-  }
+  } catch (e) { /* offline — the rank line just stays empty */ }
 }
 
 function esc(s) { return s.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";"); }
+
+function renderBoard(scores) {
+  const listEl = $("boardList");
+  if (!scores || !scores.length) {
+    listEl.innerHTML = '<div class="boardMsg">No scores yet — be the first!</div>';
+    return;
+  }
+  const me = playerName.toUpperCase();
+  listEl.innerHTML = scores.map((e, i) =>
+    '<div class="row' + (e.name === me ? " me" : "") + '"><span class="rk">' + (i + 1) +
+    '</span><span class="nm">' + esc(e.name) + '</span><span class="sc">' + e.score + "</span></div>"
+  ).join("");
+}
+
+async function fetchBoard(tab) {
+  const q = tab === "daily" ? "?mode=daily&day=" + todayKey() : "?mode=endless";
+  const r = await fetch(API + q);
+  const data = await r.json();
+  lbCacheSet(tab, data.scores || []);
+  return data.scores || [];
+}
 
 async function openBoard(tab) {
   boardTab = tab;
   $("board").classList.remove("hidden");
   $("tabDaily").classList.toggle("active", tab === "daily");
   $("tabAll").classList.toggle("active", tab === "endless");
-  const listEl = $("boardList");
-  listEl.innerHTML = '<div class="boardMsg">Loading…</div>';
+  const cached = lbCacheGet(tab);
+  if (cached) renderBoard(cached);
+  else $("boardList").innerHTML = '<div class="boardMsg">Loading…</div>';
   try {
-    const q = tab === "daily" ? "?mode=daily&day=" + todayKey() : "?mode=endless";
-    const r = await fetch(API + q);
-    const data = await r.json();
+    const scores = await fetchBoard(tab);
     if (boardTab !== tab) return; // user switched tabs while this was loading
-    const scores = data.scores || [];
-    if (!scores.length) {
-      listEl.innerHTML = '<div class="boardMsg">No scores yet — be the first!</div>';
-      return;
-    }
-    const me = playerName.toUpperCase();
-    listEl.innerHTML = scores.map((e, i) =>
-      '<div class="row' + (e.name === me ? " me" : "") + '"><span class="rk">' + (i + 1) +
-      '</span><span class="nm">' + esc(e.name) + '</span><span class="sc">' + e.score + "</span></div>"
-    ).join("");
+    renderBoard(scores);
   } catch (e) {
-    if (boardTab === tab) listEl.innerHTML = '<div class="boardMsg">Couldn&#39;t load — check your connection.</div>';
+    if (boardTab === tab && !cached) {
+      $("boardList").innerHTML = '<div class="boardMsg">Couldn&#39;t load — check your connection.</div>';
+    }
   }
 }
+
+// Warm both board caches shortly after load so the first open is instant
+setTimeout(() => {
+  fetchBoard("daily").catch(() => {});
+  fetchBoard("endless").catch(() => {});
+}, 1500);
 
 function saveName() {
   const v = $("nameInput").value.toUpperCase().replace(/[^A-Z0-9 \-']/g, "").trim().slice(0, 12);
