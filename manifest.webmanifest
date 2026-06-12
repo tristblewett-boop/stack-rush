@@ -1,0 +1,14 @@
+{
+  "name": "Stack Rush",
+  "short_name": "Stack Rush",
+  "description": "One button. One grid. Infinite regret.",
+  "start_url": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1226",
+  "theme_color": "#0f1226",
+  "icons": [
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
