@@ -84,6 +84,38 @@
 
   .hint { font-size: 13px; opacity: 0.5; }
   .dailyInfo { font-size: 14px; opacity: 0.75; max-width: 280px; line-height: 1.5; }
+
+  #rankLine { color: #4ecdc4; min-height: 18px; }
+  #nameRow { display: flex; gap: 8px; align-items: center; }
+  #nameInput {
+    width: 180px; padding: 12px 16px; border-radius: 999px; border: 2px solid rgba(255,255,255,0.35);
+    background: rgba(255,255,255,0.08); color: #fff; font-size: 16px; font-weight: 700;
+    letter-spacing: 1px; text-align: center; text-transform: uppercase; outline: none;
+  }
+  #nameInput::placeholder { color: rgba(255,255,255,0.4); text-transform: none; }
+  .btn.small { padding: 12px 24px; font-size: 14px; }
+
+  #board { background: rgba(15, 18, 38, 0.94); pointer-events: auto; }
+  .tabs { display: flex; gap: 8px; }
+  .tab {
+    border: 2px solid rgba(255,255,255,0.3); background: transparent; color: #fff;
+    font-weight: 800; letter-spacing: 1px; font-size: 13px; padding: 8px 22px;
+    border-radius: 999px; cursor: pointer;
+  }
+  .tab.active { background: #fff; color: #0f1226; border-color: #fff; }
+  #boardList {
+    width: min(320px, 86vw); max-height: 46vh; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 4px; font-size: 15px;
+  }
+  .row {
+    display: flex; gap: 10px; padding: 8px 14px; border-radius: 10px;
+    background: rgba(255,255,255,0.06); color: #fff; font-weight: 600;
+  }
+  .row.me { background: rgba(78, 205, 196, 0.22); color: #4ecdc4; }
+  .row .rk { width: 28px; opacity: 0.6; }
+  .row .nm { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .sc { font-weight: 900; }
+  .boardMsg { color: rgba(255,255,255,0.55); font-size: 14px; padding: 18px 0; }
 </style>
 </head>
 <body>
@@ -101,6 +133,7 @@
   <div style="height:18px"></div>
   <button class="btn" id="playBtn">PLAY</button>
   <button class="btn daily" id="dailyBtn">DAILY CHALLENGE</button>
+  <button class="btn ghost" id="boardBtn">LEADERBOARD</button>
   <div class="dailyInfo" id="dailyInfo"></div>
   <div class="hint">Tap or press SPACE to drop the block</div>
 </div>
@@ -110,10 +143,26 @@
   <div class="bigScore" id="finalScore">0</div>
   <div id="newBestTag" class="newBest hidden">★ NEW BEST ★</div>
   <div class="label" id="goBest"></div>
+  <div class="label" id="rankLine"></div>
+  <div id="nameRow" class="hidden">
+    <input id="nameInput" maxlength="12" placeholder="Your name" autocomplete="off">
+    <button class="btn small" id="nameSaveBtn">GO</button>
+  </div>
   <div style="height:10px"></div>
   <button class="btn" id="retryBtn">PLAY AGAIN</button>
   <button class="btn daily" id="shareBtn">SHARE SCORE</button>
+  <button class="btn ghost" id="boardBtn2">LEADERBOARD</button>
   <button class="btn ghost" id="menuBtn">MENU</button>
+</div>
+
+<div id="board" class="overlay hidden">
+  <div class="label">LEADERBOARD</div>
+  <div class="tabs">
+    <button class="tab" id="tabDaily">TODAY</button>
+    <button class="tab" id="tabAll">ALL-TIME</button>
+  </div>
+  <div id="boardList"></div>
+  <button class="btn ghost" id="boardClose">CLOSE</button>
 </div>
 
 <script>
@@ -336,6 +385,16 @@ function gameOver() {
     localStorage.setItem("sr_daily", JSON.stringify({ date: todayKey(), score }));
   }
 
+  $("rankLine").textContent = "";
+  if (score >= 1) {
+    if (playerName) {
+      submitScore(score, mode);
+    } else {
+      pendingSubmit = { score, mode };
+      $("nameRow").classList.remove("hidden");
+    }
+  }
+
   $("goLabel").textContent = mode === "daily" ? "DAILY CHALLENGE" : "GAME OVER";
   $("finalScore").textContent = score;
   $("newBestTag").classList.toggle("hidden", !isBest);
@@ -427,6 +486,69 @@ function renderShareCard() {
   g.font = "800 24px -apple-system, sans-serif";
   g.fillText("stack-rush.netlify.app", cw / 2, ch - 48);
   return c;
+}
+
+// ---------- Leaderboard ----------
+const API = "https://stack-rush.netlify.app/api/leaderboard";
+let playerName = localStorage.getItem("sr_name") || "";
+let pendingSubmit = null;
+let boardTab = "daily";
+
+async function submitScore(sc, m) {
+  $("rankLine").textContent = "SUBMITTING…";
+  try {
+    const body = { name: playerName, score: sc, mode: m };
+    if (m === "daily") body.day = todayKey();
+    const r = await fetch(API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await r.json();
+    $("rankLine").textContent = data.rank
+      ? (m === "daily" ? "RANK #" + data.rank + " TODAY" : "ALL-TIME RANK #" + data.rank)
+      : "";
+  } catch (e) {
+    $("rankLine").textContent = "";
+  }
+}
+
+function esc(s) { return s.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";"); }
+
+async function openBoard(tab) {
+  boardTab = tab;
+  $("board").classList.remove("hidden");
+  $("tabDaily").classList.toggle("active", tab === "daily");
+  $("tabAll").classList.toggle("active", tab === "endless");
+  const listEl = $("boardList");
+  listEl.innerHTML = '<div class="boardMsg">Loading…</div>';
+  try {
+    const q = tab === "daily" ? "?mode=daily&day=" + todayKey() : "?mode=endless";
+    const r = await fetch(API + q);
+    const data = await r.json();
+    if (boardTab !== tab) return; // user switched tabs while this was loading
+    const scores = data.scores || [];
+    if (!scores.length) {
+      listEl.innerHTML = '<div class="boardMsg">No scores yet — be the first!</div>';
+      return;
+    }
+    const me = playerName.toUpperCase();
+    listEl.innerHTML = scores.map((e, i) =>
+      '<div class="row' + (e.name === me ? " me" : "") + '"><span class="rk">' + (i + 1) +
+      '</span><span class="nm">' + esc(e.name) + '</span><span class="sc">' + e.score + "</span></div>"
+    ).join("");
+  } catch (e) {
+    if (boardTab === tab) listEl.innerHTML = '<div class="boardMsg">Couldn&#39;t load — check your connection.</div>';
+  }
+}
+
+function saveName() {
+  const v = $("nameInput").value.toUpperCase().replace(/[^A-Z0-9 \-']/g, "").trim().slice(0, 12);
+  if (!v) return;
+  playerName = v;
+  localStorage.setItem("sr_name", v);
+  $("nameRow").classList.add("hidden");
+  if (pendingSubmit) { submitScore(pendingSubmit.score, pendingSubmit.mode); pendingSubmit = null; }
 }
 
 // ---------- Rendering ----------
@@ -529,6 +651,8 @@ function onTap(e) {
   if (state === S.PLAYING) {
     drop();
   } else if (state === S.DEAD) {
+    // Don't restart under the leaderboard or while the player is typing their name
+    if (!$("board").classList.contains("hidden") || !$("nameRow").classList.contains("hidden")) return;
     // Instant restart: any tap on the canvas after a short grace period
     if (performance.now() - deadAt > 700 && mode !== "daily") startGame(mode);
     else if (performance.now() - deadAt > 700) backToMenu();
@@ -537,6 +661,7 @@ function onTap(e) {
 canvas.addEventListener("pointerdown", onTap);
 window.addEventListener("keydown", (e) => {
   if (e.code === "Space") {
+    if (e.target === $("nameInput")) return;
     e.preventDefault();
     if (state === S.MENU) startGame("endless");
     else onTap(e);
@@ -556,6 +681,16 @@ $("dailyBtn").addEventListener("click", () => {
 $("retryBtn").addEventListener("click", () => { ensureAudio(); startGame(mode); });
 $("menuBtn").addEventListener("click", backToMenu);
 $("shareBtn").addEventListener("click", share);
+$("boardBtn").addEventListener("click", () => openBoard("daily"));
+$("boardBtn2").addEventListener("click", () => openBoard("daily"));
+$("boardClose").addEventListener("click", () => $("board").classList.add("hidden"));
+$("tabDaily").addEventListener("click", () => openBoard("daily"));
+$("tabAll").addEventListener("click", () => openBoard("endless"));
+$("nameSaveBtn").addEventListener("click", saveName);
+$("nameInput").addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Enter") saveName();
+});
 
 refreshMenu();
 })();
