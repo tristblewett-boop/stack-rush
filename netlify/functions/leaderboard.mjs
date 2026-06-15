@@ -65,20 +65,32 @@ export default async (req) => {
       key = `daily-${day}`;
     }
 
-    const list = (await store.get(key, { type: "json" })) || [];
-    // One entry per name — keep each player's best so friends compare cleanly
-    const existing = list.find((e) => e.name === name);
-    if (existing) {
-      if (score > existing.score) { existing.score = score; existing.ts = Date.now(); }
-    } else {
-      list.push({ name, score, ts: Date.now() });
-    }
-    list.sort((a, b) => b.score - a.score || a.ts - b.ts);
-    const trimmed = list.slice(0, BOARD_SIZE);
-    await store.setJSON(key, trimmed);
+    // Read-modify-write with optimistic concurrency: only commit if the stored
+    // version hasn't changed since we read it, otherwise re-read and retry.
+    // Without this, simultaneous players clobber each other's scores.
+    let trimmed, rank;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const { data, etag } = await store.getWithMetadata(key, { type: "json" });
+      const list = data || [];
+      const existing = list.find((e) => e.name === name);
+      if (existing) {
+        if (score > existing.score) { existing.score = score; existing.ts = Date.now(); }
+      } else {
+        list.push({ name, score, ts: Date.now() });
+      }
+      list.sort((a, b) => b.score - a.score || a.ts - b.ts);
+      trimmed = list.slice(0, BOARD_SIZE);
 
-    const rank = trimmed.findIndex((e) => e.name === name) + 1;
-    return json({ rank: rank || null, scores: trimmed.slice(0, RETURN_SIZE) });
+      // etag is null when the key doesn't exist yet — guard that case too
+      const opts = etag ? { onlyIfMatch: etag } : { onlyIfNew: true };
+      const res = await store.setJSON(key, trimmed, opts);
+      if (res.modified) {
+        rank = trimmed.findIndex((e) => e.name === name) + 1;
+        return json({ rank: rank || null, scores: trimmed.slice(0, RETURN_SIZE) });
+      }
+      // Conflict: someone wrote between our read and write — loop and retry
+    }
+    return json({ error: "busy, try again" }, 503);
   }
 
   return json({ error: "method not allowed" }, 405);
